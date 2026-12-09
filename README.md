@@ -55,10 +55,12 @@ The available backends, and the architectures each is built for, are listed in
 the asset table in the [Makefile](Makefile) of the release you use. The release is the checked-out `source-tag`. Requesting an unknown backend,
 or one not built for the target architecture, fails the build.
 
-To try it without snapcraft:
+To try it without snapcraft, check out a release tag first, as snapcraft does,
+so that the Makefile matches the release's assets:
 
 ```shell
-make install RELEASE=v1.0.0 BACKENDS=cpu DESTDIR=/tmp/llamacpp
+git checkout <release-tag>
+make install BACKENDS=cpu DESTDIR=/tmp/llamacpp
 LD_LIBRARY_PATH=/tmp/llamacpp/cpu/lib /tmp/llamacpp/cpu/bin/llama-server --version
 ```
 
