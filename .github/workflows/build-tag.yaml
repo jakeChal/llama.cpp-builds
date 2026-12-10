@@ -323,5 +323,7 @@ jobs:
 
       - name: Install the CPU backend with the Makefile
         run: |
+          # The Makefile downloads the backend's runtime packages with apt
+          sudo apt-get update -q
           make install RELEASE="$RELEASE_TAG" REPO="$GITHUB_REPOSITORY" BACKENDS=cpu DESTDIR="$RUNNER_TEMP/out"
           LD_LIBRARY_PATH="$RUNNER_TEMP/out/cpu/lib" "$RUNNER_TEMP/out/cpu/bin/llama-server" --version
