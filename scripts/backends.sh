@@ -4,12 +4,14 @@
 # parameters.
 #
 #   backends.sh fetch            download the requested backends into CACHE_DIR
-#   backends.sh install DESTDIR  unpack them into DESTDIR/<backend>,
-#                                with their licences in DESTDIR/licenses
+#   backends.sh install DESTDIR  unpack them into DESTDIR/<backend>, with the
+#                                libraries of their PACKAGES in DESTDIR/<backend>/lib
+#                                and all licences in DESTDIR/licenses
 #   backends.sh assets           list every asset in the table, one per line
 #
-# Environment: ASSETS, BACKENDS, BACKENDS_AMD64, BACKENDS_ARM64, ARCH, RELEASE,
-# REPO, CACHE_DIR. ASSETS is the Makefile's table: "<backend>/<arch>=<file>" entries.
+# Environment: ASSETS, PACKAGES, BACKENDS, BACKENDS_AMD64, BACKENDS_ARM64, ARCH,
+# RELEASE, REPO, CACHE_DIR. ASSETS and PACKAGES are the Makefile's tables:
+# "<backend>/<arch>=<file>" and "<backend>=<pkg>[,<pkg>...]" entries.
 
 set -euo pipefail
 
@@ -44,9 +46,15 @@ wanted() {
 }
 
 validate_input() {
-  local backend
+  local backend entry
   [ -n "${RELEASE:-}" ] || die "cannot tell which release to use: not on a git tag; set RELEASE=<tag>"
   [ -n "$(wanted)" ] || die "no backends requested; set BACKENDS and/or BACKENDS_${ARCH^^}"
+  for entry in ${PACKAGES:-}; do
+    case " $(all_backends) " in
+      *" ${entry%%=*} "*) ;;
+      *) die "PACKAGES lists unknown backend '${entry%%=*}'" ;;
+    esac
+  done
   for backend in $(wanted); do
     case " $(all_backends) " in
       *" $backend "*) ;;
@@ -75,12 +83,73 @@ fetch() {
   done
 }
 
+# The archive packages backend $1 needs at runtime, one per line.
+packages_for() {
+  local entry
+  for entry in ${PACKAGES:-}; do
+    if [ "${entry%%=*}" = "$1" ]; then
+      echo "${entry#*=}" | tr ',' '\n' | sed '/^$/d'
+      return
+    fi
+  done
+}
+
+triplet() {
+  case "$ARCH" in
+    amd64) echo x86_64-linux-gnu ;;
+    arm64) echo aarch64-linux-gnu ;;
+    *) die "unsupported architecture '$ARCH'" ;;
+  esac
+}
+
+# Download package $1 for ARCH, unpack it into a fresh directory under $work,
+# and print that directory.
+unpack_package() {
+  local pkg="$1" dir
+  dir=$(mktemp -d -p "$work")
+  mkdir "$dir/deb" "$dir/root"
+  (cd "$dir/deb" && apt-get download -q=2 "$pkg:$ARCH" >&2) ||
+    die "cannot download package '$pkg' for $ARCH from the Ubuntu archive"
+  dpkg-deb -x "$dir/deb/"*.deb "$dir/root"
+  echo "$dir/root"
+}
+
+# Copy the libraries of package $1 into $2/lib and its copyright into
+# $3/licenses/<package>.
+bundle_package() {
+  local pkg="$1" dest="$2" destdir="$3" root libdir doc base
+  root=$(unpack_package "$pkg")
+  libdir="$root/usr/lib/$(triplet)"
+  compgen -G "$libdir/lib*.so*" >/dev/null ||
+    die "package '$pkg' has no libraries in /usr/lib/$(triplet)"
+  mkdir -p "$dest/lib" "$destdir/licenses/$pkg"
+  cp -a "$libdir"/lib*.so* "$dest/lib/"
+
+  # gcc's runtime packages (libgomp1, libatomic1) have no copyright of their
+  # own: their doc directory is a symlink to that of gcc-<version>-base
+  doc="$root/usr/share/doc/$pkg"
+  if [ -L "$doc" ]; then
+    base=$(basename "$(readlink "$doc")")
+    doc="$(unpack_package "$base")/usr/share/doc/$base"
+  fi
+  [ -f "$doc/copyright" ] || die "package '$pkg' has no copyright file"
+  cp "$doc/copyright" "$destdir/licenses/$pkg/copyright"
+}
+
 install() {
-  local destdir="$1" backend dest
+  local destdir="$1" backend dest pkg
   [ -n "$destdir" ] || die "DESTDIR is not set"
   fetch
   local cache="$CACHE_DIR/$RELEASE"
   mkdir -p "$destdir/licenses"
+
+  for backend in $(wanted); do
+    if [ -n "$(packages_for "$backend")" ] && [ "$ARCH" != "$(dpkg --print-architecture)" ]; then
+      die "backend '$backend' needs packages from the archive, which can only be downloaded for the build machine's architecture ($(dpkg --print-architecture)), not $ARCH"
+    fi
+  done
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
 
   for backend in $(wanted); do
     dest="$destdir/$backend"
@@ -95,6 +164,11 @@ install() {
       cp -r "$dest/licenses/." "$destdir/licenses/"
       rm -rf "$dest/licenses"
     fi
+
+    for pkg in $(packages_for "$backend"); do
+      echo "bundling $pkg into $dest/lib"
+      bundle_package "$pkg" "$dest" "$destdir"
+    done
   done
 }
 

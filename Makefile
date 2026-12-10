@@ -28,7 +28,16 @@ ASSETS := \
   rocm7/amd64=llamacpp-amd64+rocm.tar.gz \
   onemkl/amd64=llamacpp-amd64+onemkl.tar.gz
 
-export BACKENDS BACKENDS_AMD64 BACKENDS_ARM64 ARCH RELEASE REPO CACHE_DIR ASSETS
+# Ubuntu archive packages each backend needs at runtime; their libraries are
+# bundled into <backend>/lib. One entry per backend: <backend>=<pkg>[,<pkg>...].
+# A backend without an entry needs nothing outside its tarball and core24.
+PACKAGES := \
+  cpu=libgomp1 \
+  cuda12=libgomp1 \
+  cuda13=libgomp1 \
+  rocm7=libatomic1
+
+export BACKENDS BACKENDS_AMD64 BACKENDS_ARM64 ARCH RELEASE REPO CACHE_DIR ASSETS PACKAGES
 
 .PHONY: all fetch install assets clean
 

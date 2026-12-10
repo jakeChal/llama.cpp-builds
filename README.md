@@ -42,14 +42,16 @@ parts:
       cpu: (component/llamacpp)
       cuda13: (component/llamacpp-cuda)
       rocm7: (component/llamacpp-rocm)
-
-  # Runtime dependencies, one part per component
-  llamacpp-deps:
-    plugin: nil
-    stage-packages: [libgomp1]
-    organize:
-      "*": (component/llamacpp)
 ```
+
+Each backend directory is self-contained: no other part, `stage-packages` or
+dependency component is needed. The libraries a backend needs from the Ubuntu
+archive at runtime (for example `libgomp1`) are bundled into `<backend>/lib`,
+next to the `libggml-*.so` libraries.
+
+Run `make install` on Ubuntu 24.04, as snapcraft does for
+`core24` snaps, and with `ARCH` matching the build machine: packages cannot be
+downloaded for another architecture.
 
 The available backends, and the architectures each is built for, are listed in
 the asset table in the [Makefile](Makefile) of the release you use. The release is the checked-out `source-tag`. Requesting an unknown backend,
